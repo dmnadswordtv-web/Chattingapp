@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""
+ChattingApp Admin Panel – lightweight PySide6 dashboard.
+Downloaded and exec'd in-memory by aauth_restyled.
+"""
+import sys
+import json
+import urllib.request
+
+try:
+    from PySide6.QtWidgets import (
+        QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+        QTableWidget, QTableWidgetItem, QPushButton, QLabel,
+        QHeaderView, QMessageBox, QLineEdit, QComboBox,
+    )
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+except ImportError:
+    print("PySide6 required for admin panel")
+    sys.exit(1)
+
+
+GOLD = "#3b82f6"
+BG = "#0f172a"
+CARD = "#1e293b"
+TEXT = "#f1f5f9"
+MUTED = "#94a3b8"
+
+
+STYLE = f"""
+QWidget {{
+    background: {BG};
+    color: {TEXT};
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 13px;
+}}
+QTableWidget {{
+    background: {CARD};
+    gridline-color: #334155;
+    border: 1px solid #334155;
+    border-radius: 8px;
+}}
+QTableWidget::item {{
+    padding: 6px;
+}}
+QHeaderView::section {{
+    background: {CARD};
+    color: {MUTED};
+    border: none;
+    padding: 8px;
+    font-weight: bold;
+}}
+QPushButton {{
+    background: {GOLD};
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-weight: bold;
+}}
+QPushButton:hover {{
+    background: #2563eb;
+}}
+QLineEdit, QComboBox {{
+    background: {CARD};
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: {TEXT};
+}}
+QLabel {{
+    color: {MUTED};
+}}
+"""
+
+
+class AdminPanel(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("ChattingApp — Admin Panel")
+        self.setMinimumSize(900, 500)
+        self.setStyleSheet(STYLE)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+
+        header = QLabel("Admin Panel")
+        header.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {TEXT};")
+        layout.addWidget(header)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(5)
+        self.table.setHorizontalHeaderLabels(["Username", "Role", "Subscription", "Expiration", "Active"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        layout.addWidget(self.table)
+
+        bar = QHBoxLayout()
+        self.inp_user = QLineEdit()
+        self.inp_user.setPlaceholderText("Username")
+        bar.addWidget(self.inp_user)
+
+        self.inp_pass = QLineEdit()
+        self.inp_pass.setPlaceholderText("Password")
+        bar.addWidget(self.inp_pass)
+
+        self.inp_role = QComboBox()
+        self.inp_role.addItems(["user", "admin"])
+        bar.addWidget(self.inp_role)
+
+        btn_add = QPushButton("Add User")
+        btn_add.clicked.connect(self._add_user)
+        bar.addWidget(btn_add)
+
+        btn_del = QPushButton("Delete Selected")
+        btn_del.setStyleSheet("background: #ef4444;")
+        btn_del.clicked.connect(self._delete_user)
+        bar.addWidget(btn_del)
+
+        btn_refresh = QPushButton("Refresh")
+        btn_refresh.clicked.connect(self._load)
+        bar.addWidget(btn_refresh)
+
+        layout.addLayout(bar)
+
+        self._users = []
+        self._load()
+
+    def _load(self):
+        self._users = self._read_users_local()
+        self.table.setRowCount(len(self._users))
+        for i, u in enumerate(self._users):
+            self.table.setItem(i, 0, QTableWidgetItem(u.get("username", "")))
+            self.table.setItem(i, 1, QTableWidgetItem(u.get("role", "user")))
+            self.table.setItem(i, 2, QTableWidgetItem(u.get("subscription", "")))
+            self.table.setItem(i, 3, QTableWidgetItem(u.get("expiration", "")))
+            active = "Yes" if u.get("active", True) else "No"
+            self.table.setItem(i, 4, QTableWidgetItem(active))
+
+    def _read_users_local(self):
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0]
+            if sys.argv[0] != "-c" else __file__)), "users.json")
+        if not os.path.exists(path):
+            path = os.path.join(os.getcwd(), "users.json")
+        if not os.path.exists(path):
+            return []
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, list) else data.get("users", [])
+        except Exception:
+            return []
+
+    def _save_users_local(self):
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0]
+            if sys.argv[0] != "-c" else __file__)), "users.json")
+        if not os.path.exists(os.path.dirname(path)):
+            path = os.path.join(os.getcwd(), "users.json")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self._users, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            QMessageBox.warning(self, "Error", f"Cannot save: {e}")
+
+    def _add_user(self):
+        name = self.inp_user.text().strip()
+        pw = self.inp_pass.text().strip()
+        if not name:
+            return
+        self._users.append({
+            "username": name,
+            "password": pw or "changeme",
+            "role": self.inp_role.currentText(),
+            "active": True,
+            "expiration": "Never",
+            "subscription": "Free",
+        })
+        self._save_users_local()
+        self._load()
+        self.inp_user.clear()
+        self.inp_pass.clear()
+
+    def _delete_user(self):
+        rows = sorted(set(idx.row() for idx in self.table.selectedIndexes()), reverse=True)
+        if not rows:
+            return
+        for r in rows:
+            if 0 <= r < len(self._users):
+                del self._users[r]
+        self._save_users_local()
+        self._load()
+
+
+if __name__ == "__main__" or True:
+    app = QApplication.instance() or QApplication(sys.argv)
+    win = AdminPanel()
+    win.show()
+    if not QApplication.instance().property("_running"):
+        app.setProperty("_running", True)
+        app.exec()
